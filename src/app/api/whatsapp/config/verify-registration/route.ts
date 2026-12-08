@@ -20,9 +20,9 @@ import {
  *   1. phone_info  — GET /{phone_number_id} succeeds
  *   2. waba_subscription — our app appears in
  *                    GET /{waba_id}/subscribed_apps
- *   3. registered_at — local timestamp set by POST /config when
- *                    /register last succeeded; NULL means the
- *                    number was saved but never actually subscribed
+ *   3. registered_at — local audit timestamp. Older rows can legitimately
+ *                    be NULL when Meta's PIN-less onboarding registered
+ *                    the number before this app learned that state.
  *
  * Returns 200 in every case so the UI can render diagnostic detail
  * rather than a generic error toast. The combined `live` flag is
@@ -140,10 +140,34 @@ export async function GET() {
     )
   }
 
-  const live =
-    checks.phone_metadata_ok &&
-    (checks.waba_subscribed_to_app ?? false) &&
-    checks.locally_marked_registered
+  // Meta is the source of truth. A readable phone that belongs to the
+  // configured WABA plus an active app subscription is live even when an
+  // older database row lacks our local registration timestamp. Repair the
+  // stale marker so subsequent page loads and other code paths agree.
+  const remotelyLive =
+    checks.phone_metadata_ok && (checks.waba_subscribed_to_app ?? false)
+
+  if (remotelyLive && !checks.locally_marked_registered) {
+    const registeredAt = new Date().toISOString()
+    const { error: repairError } = await supabase
+      .from('whatsapp_config')
+      .update({
+        registered_at: registeredAt,
+        last_registration_error: null,
+        status: 'connected',
+      })
+      .eq('account_id', accountId)
+
+    if (repairError) {
+      errors.push(`Registration state repair failed: ${repairError.message}`)
+    } else {
+      checks.locally_marked_registered = true
+      config.registered_at = registeredAt
+      config.last_registration_error = null
+    }
+  }
+
+  const live = remotelyLive
 
   return NextResponse.json({
     live,

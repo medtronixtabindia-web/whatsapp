@@ -434,9 +434,11 @@ export async function POST(request: Request) {
     let registeredAt: string | null = existing?.registered_at ?? null
     let registrationError: string | null = null
     let registrationMeta: ReturnType<typeof metaErrorPayload> | null = null
-    // True when registration was deliberately skipped because no PIN
-    // was supplied (see below). Distinct from registrationError — this
-    // is not a failure, just an incomplete-but-valid save.
+    // True while legacy /register is deliberately skipped because no
+    // PIN was supplied. Newer Meta onboarding flows can pre-register a
+    // production number without exposing a PIN in WhatsApp Manager; in
+    // that case successful phone verification + WABA subscription below
+    // are the authoritative remote checks and we mark the number live.
     let registrationSkipped = false
 
     const needsRegistration = !sameNumber || (typeof pin === 'string' && pin.length > 0)
@@ -495,6 +497,19 @@ export async function POST(request: Request) {
       } catch (err) {
         return metaFailure(err, 'subscribe_waba', metaCtx)
       }
+    }
+
+    // Meta's newer production onboarding can return a registered phone
+    // number while omitting the legacy two-step PIN control entirely.
+    // Requiring our old local /register timestamp in that state leaves a
+    // fully working number stuck behind a false "Not registered" banner.
+    // At this point Meta has already accepted the phone metadata, proved
+    // that the phone belongs to this WABA, and subscribed this app to the
+    // WABA. Those remote checks are sufficient to repair/establish the
+    // local registration marker without guessing a PIN.
+    if (registrationSkipped && !registrationError && waba_id && subscribedAppsAt) {
+      registeredAt = new Date().toISOString()
+      registrationSkipped = false
     }
 
     // Persist everything in one shot. If /register failed we still
@@ -567,10 +582,8 @@ export async function POST(request: Request) {
       success: true,
       saved: true,
       registered: registeredAt != null,
-      // Credentials are valid and saved, but inbound webhook
-      // registration was skipped because no PIN was supplied (e.g. a
-      // Meta test number). The UI shows the "Not registered" banner
-      // rather than claiming the number is fully live.
+      // Kept for compatibility with older callers. New Meta PIN-less
+      // onboarding is promoted to registered after the remote checks.
       registration_skipped: registrationSkipped,
       phone_info: phoneInfo,
     })
