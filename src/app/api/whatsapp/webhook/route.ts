@@ -1,7 +1,10 @@
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import {
+  getMediaUrl,
+  sendTypingIndicator,
+} from '@/lib/whatsapp/meta-api'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import {
@@ -356,6 +359,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           // the admin who saved the WhatsApp config.
           config.user_id,
           decryptedAccessToken,
+          phoneNumberId,
           // Default ON: the column is NOT NULL DEFAULT TRUE, but a row
           // read before migration 039 lands would have it undefined,
           // and losing attachments is the failure mode worth avoiding.
@@ -662,6 +666,7 @@ async function processMessage(
   // WhatsApp config; the choice is arbitrary post-017 but stable.
   configOwnerUserId: string,
   accessToken: string,
+  phoneNumberId: string,
   // Per-account opt-out for the inbound-media mirror (migration 039).
   // See parseMessageContent for what it turns off.
   mirrorMedia: boolean
@@ -850,12 +855,16 @@ async function processMessage(
   // separate conditional statement rather than a `status` field on the
   // update above so the write can be gated on the row's CURRENT status in
   // SQL — see the helper for why that matters.
-  await reopenClosedConversation(supabaseAdmin(), conversation)
-
-  // If this contact was a recent broadcast recipient, flag the reply
-  // so the broadcast's `replied_count` advances (via the aggregate
-  // trigger installed in migration 003).
-  await flagBroadcastReplyIfAny(accountId, contactRecord.id)
+  // These housekeeping writes are independent. Running them together
+  // removes one full database round trip from the critical path before
+  // the flow can answer the customer.
+  await Promise.all([
+    reopenClosedConversation(supabaseAdmin(), conversation),
+    // If this contact was a recent broadcast recipient, flag the reply
+    // so the broadcast's `replied_count` advances (via the aggregate
+    // trigger installed in migration 003).
+    flagBroadcastReplyIfAny(accountId, contactRecord.id),
+  ])
 
   // ============================================================
   // Flow runner dispatch.
@@ -881,6 +890,15 @@ async function processMessage(
     userId: configOwnerUserId,
     contactId: contactRecord.id,
     conversationId: conversation.id,
+    // Meta combines read receipt + native "typing…" in one request. The
+    // flow engine invokes this only after it has found an active/matching
+    // flow, avoiding a misleading indicator on messages that need a human.
+    onWillReply: () =>
+      sendTypingIndicator({
+        phoneNumberId,
+        accessToken,
+        messageId: message.id,
+      }),
     message:
       interactiveReplyId
         ? {

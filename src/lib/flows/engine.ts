@@ -933,12 +933,17 @@ export async function dispatchInboundToFlows(
     // contact. For new runs, the partial unique index catches duplicate
     // starts at INSERT time.
     if (activeRun) {
-      const dupe = await isDuplicateInbound(
-        db,
-        input.accountId,
-        input.contactId,
-        input.message.meta_message_id,
-      );
+      // These reads are independent. Fetching them together removes one
+      // Supabase round trip from every answer after the first question.
+      const [dupe, nodes] = await Promise.all([
+        isDuplicateInbound(
+          db,
+          input.accountId,
+          input.contactId,
+          input.message.meta_message_id,
+        ),
+        loadAllNodes(db, activeRun.flow_id),
+      ]);
       if (dupe) {
         return {
           consumed: true,
@@ -946,9 +951,19 @@ export async function dispatchInboundToFlows(
           outcome: "duplicate_inbound_ignored",
         };
       }
-      // One SELECT for the whole flow's nodes — advance loop is now
-      // in-memory. See loadAllNodes.
-      const nodes = await loadAllNodes(db, activeRun.flow_id);
+      // Do not show typing for webhook replays. Once idempotency has passed,
+      // this message belongs to an active flow and will either advance or be
+      // handled by its fallback policy. The callback is best-effort so a Meta
+      // read-receipt failure can never block the actual flow response.
+      // Start it concurrently: waiting for Meta's read-receipt response here
+      // would make the actual flow answer slower, defeating the purpose.
+      void input.onWillReply?.().catch((err) =>
+        console.warn(
+          "[flows] typing indicator failed:",
+          err instanceof Error ? err.message : err,
+        ),
+      );
+      // The entire graph is now in memory. See loadAllNodes.
       return handleReplyForActiveRun(db, activeRun, input.message, nodes);
     }
 
@@ -962,6 +977,12 @@ export async function dispatchInboundToFlows(
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
     }
+    void input.onWillReply?.().catch((err) =>
+      console.warn(
+        "[flows] typing indicator failed:",
+        err instanceof Error ? err.message : err,
+      ),
+    );
     const nodes = await loadAllNodes(db, flow.id);
     return startNewRun(db, flow, input, nodes);
   } catch (err) {

@@ -338,6 +338,10 @@ export interface DispatchInboundInput {
   userId: string;
   contactId: string;
   conversationId: string;
+  /** Best-effort hook used by the WhatsApp webhook to show Meta's native
+   *  typing indicator once the engine knows this message belongs to a flow.
+   *  Keeping it optional leaves tests and non-WhatsApp callers unchanged. */
+  onWillReply?: () => Promise<void>;
   message: ParsedInbound;
 }
 

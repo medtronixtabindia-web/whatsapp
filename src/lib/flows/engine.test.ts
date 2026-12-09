@@ -500,12 +500,13 @@ function nodesEndingIn(next: "choose" | "pick") {
   ];
 }
 
-function dispatch(message: ParsedInbound) {
+function dispatch(message: ParsedInbound, onWillReply?: () => Promise<void>) {
   return dispatchInboundToFlows({
     accountId: "acct-1",
     userId: "u-1",
     contactId: "ct-1",
     conversationId: "cv-1",
+    onWillReply,
     message,
     isFirstInboundMessage: false,
   });
@@ -544,6 +545,14 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
         row: expect.objectContaining({ current_node_key: "choose" }),
       }),
     );
+  });
+
+  it("signals typing once an active flow owns the inbound message", async () => {
+    const onWillReply = vi.fn(async () => undefined);
+
+    await dispatch(text("Alice"), onWillReply);
+
+    expect(onWillReply).toHaveBeenCalledTimes(1);
   });
 
   it("send_list after collect_input renders body, button label, footer, section and row text", async () => {
