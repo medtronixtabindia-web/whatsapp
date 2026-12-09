@@ -195,6 +195,38 @@ export function evaluateConditionPredicate(args: {
 
 type AdminClient = ReturnType<typeof supabaseAdmin>;
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Older/fallback versions of the flow builder stored the visible tag name
+ * in `set_tag.config.tag_id`. Newer builders store the UUID. Accept both so
+ * existing published flows keep working instead of failing at completion.
+ */
+export async function resolveFlowTagReference(
+  db: AdminClient,
+  accountId: string,
+  configuredTag: string,
+): Promise<string> {
+  const value = configuredTag.trim();
+  if (UUID_PATTERN.test(value)) return value;
+
+  const { data, error } = await db
+    .from("tags")
+    .select("id")
+    .eq("account_id", accountId)
+    .eq("name", value)
+    .limit(2);
+  if (error) throw new Error(`Could not resolve flow tag: ${error.message}`);
+  if (!data || data.length === 0) {
+    throw new Error(`Flow tag not found in this account: ${value}`);
+  }
+  if (data.length > 1) {
+    throw new Error(`Flow tag name is ambiguous in this account: ${value}`);
+  }
+  return (data[0] as { id: string }).id;
+}
+
 async function loadActiveRunForContact(
   db: AdminClient,
   accountId: string,
@@ -770,12 +802,17 @@ async function advanceFromNodeKey(
     if (node.node_type === "set_tag") {
       const cfg = node.config as unknown as SetTagNodeConfig;
       try {
+        const resolvedTagId = await resolveFlowTagReference(
+          db,
+          run.account_id,
+          cfg.tag_id,
+        );
         if (cfg.mode === "add") {
           await addContactTagAndDispatch({
             db,
             accountId: run.account_id,
             contactId: run.contact_id!,
-            tagId: cfg.tag_id,
+            tagId: resolvedTagId,
             context: {
               conversation_id: run.conversation_id ?? undefined,
               vars: run.vars,
@@ -785,7 +822,7 @@ async function advanceFromNodeKey(
           await removeContactTag(db, {
             accountId: run.account_id,
             contactId: run.contact_id!,
-            tagId: cfg.tag_id,
+            tagId: resolvedTagId,
           });
         }
       } catch (err) {

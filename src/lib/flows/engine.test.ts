@@ -93,12 +93,49 @@ import {
   isSuspending,
   isTerminal,
   evaluateConditionPredicate,
+  resolveFlowTagReference,
 } from "./engine";
 import type {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
 } from "./meta-send";
 import type { ParsedInbound } from "./types";
+
+describe("resolveFlowTagReference", () => {
+  it("keeps a stored UUID without querying", async () => {
+    const from = vi.fn();
+    const id = "107b748d-36de-4542-b5b1-886000266265";
+
+    await expect(
+      resolveFlowTagReference({ from } as never, "acct-1", id),
+    ).resolves.toBe(id);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("resolves a legacy visible tag name to its account-scoped UUID", async () => {
+    const limit = vi.fn(async () => ({
+      data: [{ id: "107b748d-36de-4542-b5b1-886000266265" }],
+      error: null,
+    }));
+    const query = {
+      select: vi.fn(() => query),
+      eq: vi.fn(() => query),
+      limit,
+    };
+    const db = { from: vi.fn(() => query) };
+
+    await expect(
+      resolveFlowTagReference(
+        db as never,
+        "acct-1",
+        "Admission Flow Completed",
+      ),
+    ).resolves.toBe("107b748d-36de-4542-b5b1-886000266265");
+    expect(db.from).toHaveBeenCalledWith("tags");
+    expect(query.eq).toHaveBeenCalledWith("account_id", "acct-1");
+    expect(query.eq).toHaveBeenCalledWith("name", "Admission Flow Completed");
+  });
+});
 
 describe("matchReplyId", () => {
   it("returns null for nodes without options", () => {
