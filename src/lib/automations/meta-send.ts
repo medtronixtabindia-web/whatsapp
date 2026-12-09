@@ -52,14 +52,68 @@ interface SendTemplateArgs {
   params?: string[]
 }
 
-export async function engineSendText(args: SendTextArgs): Promise<{ whatsapp_message_id: string }> {
+interface SendTemplateToPhoneArgs {
+  accountId: string
+  phone: string
+  templateName: string
+  language?: string
+  params: string[]
+}
+
+export async function engineSendText(
+  args: SendTextArgs
+): Promise<{ whatsapp_message_id: string }> {
   return sendViaMeta({ ...args, kind: 'text' })
 }
 
 export async function engineSendTemplate(
-  args: SendTemplateArgs,
+  args: SendTemplateArgs
 ): Promise<{ whatsapp_message_id: string }> {
   return sendViaMeta({ ...args, kind: 'template' })
+}
+
+/** Send an internal notification template to a counsellor's WhatsApp.
+ * This deliberately does not create a CRM message row: the recipient is a
+ * teammate, not the student conversation represented by this automation. */
+export async function engineSendTemplateToPhone(
+  args: SendTemplateToPhoneArgs
+): Promise<{ whatsapp_message_id: string }> {
+  const db = supabaseAdmin()
+  const { data: config, error } = await db
+    .from('whatsapp_config')
+    .select('phone_number_id, access_token')
+    .eq('account_id', args.accountId)
+    .single()
+  if (error || !config)
+    throw new Error('WhatsApp not configured for this account')
+
+  const sanitized = args.phone.replace(/\D/g, '')
+  if (sanitized.length < 8 || sanitized.length > 15) {
+    throw new Error(
+      'assigned counsellor has an invalid WhatsApp notification number'
+    )
+  }
+
+  const accessToken = decrypt(config.access_token)
+  let lastError: unknown = null
+  for (const phone of phoneVariants(sanitized)) {
+    try {
+      const result = await sendTemplateMessage({
+        phoneNumberId: config.phone_number_id,
+        accessToken,
+        to: phone,
+        templateName: args.templateName,
+        language: args.language,
+        params: args.params,
+      })
+      return { whatsapp_message_id: result.messageId }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (!isRecipientNotAllowedError(message)) throw err
+      lastError = err
+    }
+  }
+  throw lastError ?? new Error('unable to send counsellor notification')
 }
 
 interface SendInteractiveArgs {
@@ -82,7 +136,7 @@ interface SendInteractiveArgs {
  * implementation rather than a second hand-rolled copy that could drift.
  */
 export async function engineSendInteractive(
-  args: SendInteractiveArgs,
+  args: SendInteractiveArgs
 ): Promise<{ whatsapp_message_id: string }> {
   const { payload, accountId, userId, conversationId, contactId } = args
   const common = { accountId, userId, conversationId, contactId }
@@ -106,10 +160,11 @@ export async function engineSendInteractive(
 }
 
 type SendInput =
-  | (SendTextArgs & { kind: 'text' })
-  | (SendTemplateArgs & { kind: 'template' })
+  (SendTextArgs & { kind: 'text' }) | (SendTemplateArgs & { kind: 'template' })
 
-async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: string }> {
+async function sendViaMeta(
+  input: SendInput
+): Promise<{ whatsapp_message_id: string }> {
   const db = supabaseAdmin()
 
   // Scope the contact + config lookups by account_id, not user_id.
@@ -166,7 +221,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
             db,
             input.accountId,
             input.templateName,
-            input.language,
+            input.language
           )
         ).row
       : null
@@ -214,7 +269,10 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   if (lastError) throw lastError
 
   if (sendTarget.isPhone && workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+    await db
+      .from('contacts')
+      .update({ phone: workingPhone })
+      .eq('id', contact.id)
   }
 
   // Persist the sent message so it appears in the inbox with a real

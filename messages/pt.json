@@ -917,6 +917,7 @@
         "add_tag": "Adicionar tag",
         "remove_tag": "Remover tag",
         "assign_conversation": "Atribuir conversa",
+        "notify_assigned_agent_whatsapp": "Notificar consultor no WhatsApp",
         "update_contact_field": "Atualizar campo do contato",
         "create_deal": "Criar negócio",
         "wait": "Aguardar",
@@ -1036,6 +1037,7 @@
           "specific": "Agente específico"
         },
         "agentLabel": "Agente",
+        "counsellorWhatsAppHint": "Envia o modelo aprovado ao número de notificação do agente atribuído. Variáveis: consultor, aluno, telefone, domicílio, programa, curso, ano NEET, pontuação, classificação, categoria, estados, especialidades e orçamento.",
         "fieldLabel": "Campo",
         "valueLabel": "Valor",
         "placeholderValue": "Texto ou {{ vars.x }} / {{ message.text }}",

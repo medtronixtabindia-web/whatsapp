@@ -917,6 +917,7 @@
         "add_tag": "Agregar etiqueta",
         "remove_tag": "Quitar etiqueta",
         "assign_conversation": "Asignar conversación",
+        "notify_assigned_agent_whatsapp": "Notificar al asesor por WhatsApp",
         "update_contact_field": "Actualizar campo del contacto",
         "create_deal": "Crear negocio",
         "wait": "Esperar",
@@ -1036,6 +1037,7 @@
           "specific": "Agente específico"
         },
         "agentLabel": "Agente",
+        "counsellorWhatsAppHint": "Envía la plantilla aprobada al número de notificaciones del agente asignado. Variables: asesor, estudiante, teléfono, domicilio, programa, curso, año NEET, puntuación, rango, categoría, estados, especialidades y presupuesto.",
         "fieldLabel": "Campo",
         "valueLabel": "Valor",
         "placeholderValue": "Texto o {{ vars.x }} / {{ message.text }}",
