@@ -574,7 +574,7 @@ export interface AssignConversationStepConfig {
 }
 
 export interface NotifyAssignedAgentWhatsAppStepConfig {
-  /** Approved Meta template containing 13 positional body variables. */
+  /** Approved Meta template containing 12 positional body variables. */
   template_name: string;
   language?: string;
 }

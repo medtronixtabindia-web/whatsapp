@@ -1037,7 +1037,7 @@
           "specific": "Agente específico"
         },
         "agentLabel": "Agente",
-        "counsellorWhatsAppHint": "Envia o modelo aprovado ao número de notificação do agente atribuído. Variáveis: consultor, aluno, telefone, domicílio, programa, curso, ano NEET, pontuação, classificação, categoria, estados, especialidades e orçamento.",
+        "counsellorWhatsAppHint": "Envia o modelo aprovado ao número de notificação do agente atribuído. Variáveis: consultor, aluno, telefone, domicílio, programa, curso, pontuação NEET, classificação, categoria, estados, especialidades e orçamento.",
         "fieldLabel": "Campo",
         "valueLabel": "Valor",
         "placeholderValue": "Texto ou {{ vars.x }} / {{ message.text }}",

@@ -1037,7 +1037,7 @@
           "specific": "Agente específico"
         },
         "agentLabel": "Agente",
-        "counsellorWhatsAppHint": "Envía la plantilla aprobada al número de notificaciones del agente asignado. Variables: asesor, estudiante, teléfono, domicilio, programa, curso, año NEET, puntuación, rango, categoría, estados, especialidades y presupuesto.",
+        "counsellorWhatsAppHint": "Envía la plantilla aprobada al número de notificaciones del agente asignado. Variables: asesor, estudiante, teléfono, domicilio, programa, curso, puntuación NEET, rango, categoría, estados, especialidades y presupuesto.",
         "fieldLabel": "Campo",
         "valueLabel": "Valor",
         "placeholderValue": "Texto o {{ vars.x }} / {{ message.text }}",

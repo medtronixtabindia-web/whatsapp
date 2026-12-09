@@ -613,7 +613,6 @@ async function runStep(
         String(v.domicile_state ?? 'Not provided'),
         String(v.programme_level ?? 'Not provided'),
         String(v.course ?? 'Not provided'),
-        String(v.neet_year ?? 'Not provided'),
         String(v.neet_score ?? 'Not provided'),
         String(v.neet_rank ?? 'Not provided'),
         String(v.category ?? 'Not provided'),

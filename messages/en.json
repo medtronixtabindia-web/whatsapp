@@ -1037,7 +1037,7 @@
           "specific": "Specific agent"
         },
         "agentLabel": "Agent",
-        "counsellorWhatsAppHint": "Sends the approved template to the assigned Agent's notification number. Template variables: counsellor name, student name, phone, domicile, programme, course, NEET year, score, rank, category, preferred states, preferred branches, budget.",
+        "counsellorWhatsAppHint": "Sends the approved template to the assigned Agent's notification number. Template variables: counsellor name, student name, phone, domicile, programme, course, NEET score, rank, category, preferred states, preferred branches, budget.",
         "fieldLabel": "Field",
         "valueLabel": "Value",
         "placeholderValue": "Text or {{ vars.x }} / {{ message.text }}",

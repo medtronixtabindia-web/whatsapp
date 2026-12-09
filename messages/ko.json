@@ -1037,7 +1037,7 @@
           "specific": "특정 상담원"
         },
         "agentLabel": "상담원",
-        "counsellorWhatsAppHint": "승인된 템플릿을 배정된 상담원의 알림 번호로 보냅니다. 변수: 상담원, 학생, 전화번호, 거주지, 과정, 코스, NEET 연도, 점수, 순위, 카테고리, 선호 주, 선호 전공, 예산.",
+        "counsellorWhatsAppHint": "승인된 템플릿을 배정된 상담원의 알림 번호로 보냅니다. 변수: 상담원, 학생, 전화번호, 거주지, 과정, 코스, NEET 점수, 순위, 카테고리, 선호 주, 선호 전공, 예산.",
         "fieldLabel": "필드",
         "valueLabel": "값",
         "placeholderValue": "텍스트 또는 {{ vars.x }} / {{ message.text }}",
