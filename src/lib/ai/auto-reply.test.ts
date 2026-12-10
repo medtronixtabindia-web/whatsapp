@@ -163,6 +163,19 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
+  it('explicit AI mode works with account-wide auto-reply disabled', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: false }))
+    h.state.autoResponders = [{ id: 'auto-1' }]
+
+    await dispatchInboundToAiReply({ ...ARGS, explicitMode: true })
+
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(h.state.rpcCalls[0]).toMatchObject({
+      args: { max_replies: 50 },
+    })
+    expect(h.engineSendText).toHaveBeenCalledTimes(1)
+  })
+
   it('skips when a human agent is assigned', async () => {
     h.state.conv = {
       assigned_agent_id: 'agent-9',
@@ -274,6 +287,7 @@ describe('dispatchInboundToAiReply — handoff', () => {
     expect(h.engineSendText).not.toHaveBeenCalled()
     expect(h.state.rpcCalls).toHaveLength(0)
     expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.updatePayload).toMatchObject({ ai_mode_enabled: false })
     expect(h.state.updatePayload?.ai_handoff_summary).toContain(
       'AI agent handed off',
     )

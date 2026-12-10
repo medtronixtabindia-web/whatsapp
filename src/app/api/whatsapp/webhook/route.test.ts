@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   dispatchInboundToFlows: vi.fn(),
   dispatchInboundToAiReply: vi.fn(),
   dispatchWebhookEvent: vi.fn(),
+  engineSendText: vi.fn(),
   state: {
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
@@ -13,7 +14,12 @@ const h = vi.hoisted(() => ({
     priorCustomerMsgCount: 0,
     /** Row `lookupInternalIdByMetaId` resolves for a `context.id`. */
     replyContextParent: null as { id: string } | null,
-    conversation: { id: 'conv-1', unread_count: 0, account_id: 'acc-1' },
+    conversation: {
+      id: 'conv-1',
+      unread_count: 0,
+      account_id: 'acc-1',
+      ai_mode_enabled: false,
+    } as Record<string, unknown>,
     upsertCalls: [] as { row: Record<string, unknown>; options: unknown }[],
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
     afterCallbacks: [] as (() => Promise<void> | void)[],
@@ -41,6 +47,7 @@ const h = vi.hoisted(() => ({
     broadcastRecipient: null as { id: string; status: string } | null,
     /** Patches applied to that broadcast_recipients row. */
     recipientUpdates: [] as Record<string, unknown>[],
+    conversationUpdates: [] as Record<string, unknown>[],
   },
 }))
 
@@ -90,6 +97,15 @@ vi.mock('@supabase/supabase-js', () => ({
                 }),
               }),
             }),
+            update: (patch: Record<string, unknown>) => {
+              h.state.conversationUpdates.push(patch)
+              const chain = {
+                eq: () => chain,
+                then: (resolve: (value: { error: null }) => unknown) =>
+                  resolve({ error: null }),
+              }
+              return chain
+            },
           }
         case 'broadcast_recipients':
           // Two chains land here:
@@ -272,6 +288,9 @@ vi.mock('@/lib/automations/engine', () => ({
 vi.mock('@/lib/flows/engine', () => ({
   dispatchInboundToFlows: h.dispatchInboundToFlows,
 }))
+vi.mock('@/lib/flows/meta-send', () => ({
+  engineSendText: h.engineSendText,
+}))
 vi.mock('@/lib/ai/auto-reply', () => ({
   dispatchInboundToAiReply: h.dispatchInboundToAiReply,
 }))
@@ -379,6 +398,7 @@ beforeEach(() => {
   h.state.messageUpdates = []
   h.state.broadcastRecipient = null
   h.state.recipientUpdates = []
+  h.state.conversationUpdates = []
   mockFindExistingContact.mockResolvedValue({
     id: 'contact-1',
     name: 'Ada',
@@ -396,6 +416,7 @@ beforeEach(() => {
   h.dispatchInboundToFlows.mockResolvedValue({ consumed: false })
   h.dispatchInboundToAiReply.mockResolvedValue(undefined)
   h.dispatchWebhookEvent.mockResolvedValue(undefined)
+  h.engineSendText.mockResolvedValue({ whatsapp_message_id: 'wamid.ai-mode' })
   h.runAutomationsForTrigger.mockImplementation(() => {
     h.state.automationStarted++
     return new Promise<void>((resolve) => {
@@ -404,6 +425,67 @@ beforeEach(() => {
         resolve()
       }, 0)
     })
+  })
+})
+
+describe('inbound webhook: explicit AI keyword mode', () => {
+  it('AI enables the mode, sends a welcome, and bypasses the admission flow', async () => {
+    await runWebhook({ ...TEXT_MESSAGE, text: { body: 'AI' } })
+
+    expect(h.state.conversationUpdates).toContainEqual(
+      expect.objectContaining({
+        ai_mode_enabled: true,
+        ai_autoreply_disabled: false,
+        assigned_agent_id: null,
+      }),
+    )
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        text: expect.stringContaining('Tab India AI counsellor'),
+      }),
+    )
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+  })
+
+  it('routes later messages to explicit AI mode without running the flow', async () => {
+    h.state.conversation = {
+      id: 'conv-1',
+      unread_count: 0,
+      account_id: 'acc-1',
+      ai_mode_enabled: true,
+    }
+
+    await runWebhook({ ...TEXT_MESSAGE, text: { body: 'Show Karnataka cutoffs' } })
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        explicitMode: true,
+      }),
+    )
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+  })
+
+  it('COUNSELLOR exits AI mode and marks the thread pending', async () => {
+    h.state.conversation = {
+      id: 'conv-1',
+      unread_count: 0,
+      account_id: 'acc-1',
+      ai_mode_enabled: true,
+    }
+
+    await runWebhook({ ...TEXT_MESSAGE, text: { body: 'COUNSELLOR' } })
+
+    expect(h.state.conversationUpdates).toContainEqual(
+      expect.objectContaining({
+        ai_mode_enabled: false,
+        ai_autoreply_disabled: true,
+        status: 'pending',
+      }),
+    )
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
   })
 })
 

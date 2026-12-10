@@ -194,6 +194,9 @@ export interface Conversation {
   ai_autoreply_disabled?: boolean;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
+  /** Customer-controlled local-AI session state (migration 044). */
+  ai_mode_enabled?: boolean;
+  ai_mode_started_at?: string | null;
 }
 
 // ============================================================

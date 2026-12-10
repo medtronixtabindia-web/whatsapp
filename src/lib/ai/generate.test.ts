@@ -228,4 +228,45 @@ describe('generateReply — OpenAI-compatible', () => {
     expect(url).toBe('https://ollama.example/v1/chat/completions')
     expect(opts.headers.Authorization).toBeUndefined()
   })
+
+  it('supports the secured native Ollama gateway at an /api base URL', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        message: { content: 'Gateway reply' },
+        prompt_eval_count: 12,
+        eval_count: 8,
+      })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await generateReply({
+      config: config({
+        provider: 'openai_compatible',
+        apiKey: 'gateway-secret',
+        baseUrl: 'https://gateway.example/api/',
+        model: 'qwen3:8b',
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hello' }],
+    })
+
+    expect(res.text).toBe('Gateway reply')
+    expect(res.usage).toEqual({
+      promptTokens: 12,
+      completionTokens: 8,
+      totalTokens: 20,
+    })
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://gateway.example/api/chat')
+    expect(opts.headers.Authorization).toBe('Bearer gateway-secret')
+    expect(JSON.parse(opts.body)).toMatchObject({
+      model: 'qwen3:8b',
+      stream: false,
+      options: { num_predict: expect.any(Number) },
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'Hello' },
+      ],
+    })
+  })
 })

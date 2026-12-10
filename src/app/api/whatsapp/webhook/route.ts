@@ -20,6 +20,14 @@ import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import {
+  AI_MODE_COUNSELLOR,
+  AI_MODE_EXITED,
+  AI_MODE_WELCOME,
+  parseAiModeCommand,
+  type AiModeCommand,
+} from '@/lib/ai/keyword-mode'
+import { engineSendText } from '@/lib/flows/meta-send'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   handleTemplateWebhookChange,
@@ -866,6 +874,58 @@ async function processMessage(
     flagBroadcastReplyIfAny(accountId, contactRecord.id),
   ])
 
+  const inboundText = contentText ?? message.text?.body ?? ''
+  const aiCommand = !interactiveReplyId
+    ? parseAiModeCommand(inboundText)
+    : null
+
+  // Explicit customer commands take priority over admission flows and
+  // generic automations. This keeps AI opt-in: ordinary messages continue
+  // through the existing deterministic flow exactly as before.
+  if (aiCommand) {
+    await handleAiModeCommand({
+      command: aiCommand,
+      accountId,
+      configOwnerUserId,
+      conversationId: conversation.id,
+      contactId: contactRecord.id,
+    })
+    await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
+      conversation_id: conversation.id,
+      contact_id: contactRecord.id,
+      whatsapp_message_id: message.id,
+      content_type: contentType,
+      text: contentText,
+    })
+    return
+  }
+
+  // Once explicitly enabled, AI owns free-text messages until the customer
+  // sends EXIT AI or COUNSELLOR. Do not also run the admission flow or
+  // message-level automations — that would double-answer the same message.
+  if (
+    conversation.ai_mode_enabled === true &&
+    !interactiveReplyId &&
+    inboundText.trim()
+  ) {
+    await dispatchInboundToAiReply({
+      accountId,
+      conversationId: conversation.id,
+      contactId: contactRecord.id,
+      configOwnerUserId,
+      inboundMessageId: message.id,
+      explicitMode: true,
+    })
+    await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
+      conversation_id: conversation.id,
+      contact_id: contactRecord.id,
+      whatsapp_message_id: message.id,
+      content_type: contentType,
+      text: contentText,
+    })
+    return
+  }
+
   // ============================================================
   // Flow runner dispatch.
   //
@@ -921,7 +981,6 @@ async function processMessage(
   // message all exist before any step — including send_message — runs.
   // Fire-and-forget: a slow or failing automation must not block the
   // webhook's 200 OK response to Meta.
-  const inboundText = contentText ?? message.text?.body ?? ''
   const automationTriggers: (
     | 'new_contact_created'
     | 'first_inbound_message'
@@ -1003,6 +1062,66 @@ async function processMessage(
     content_type: contentType,
     text: contentText,
   })
+}
+
+async function handleAiModeCommand(args: {
+  command: AiModeCommand
+  accountId: string
+  configOwnerUserId: string
+  conversationId: string
+  contactId: string
+}): Promise<void> {
+  const now = new Date().toISOString()
+  const update: Record<string, unknown> =
+    args.command === 'activate'
+      ? {
+          ai_mode_enabled: true,
+          ai_mode_started_at: now,
+          ai_autoreply_disabled: false,
+          ai_reply_count: 0,
+          // The customer explicitly chose the bot. Release any old human
+          // assignment so the existing AI eligibility gate cannot silently
+          // reject their next message.
+          assigned_agent_id: null,
+          status: 'open',
+        }
+      : {
+          ai_mode_enabled: false,
+          ai_mode_started_at: null,
+          ai_autoreply_disabled: true,
+          ...(args.command === 'counsellor'
+            ? {
+                status: 'pending',
+                ai_handoff_summary:
+                  'Customer requested a human counsellor from WhatsApp AI mode.',
+              }
+            : {}),
+        }
+
+  const { error } = await supabaseAdmin()
+    .from('conversations')
+    .update(update)
+    .eq('id', args.conversationId)
+    .eq('account_id', args.accountId)
+  if (error) {
+    console.error('[ai mode] failed to update conversation:', error)
+    return
+  }
+
+  const text =
+    args.command === 'activate'
+      ? AI_MODE_WELCOME
+      : args.command === 'counsellor'
+        ? AI_MODE_COUNSELLOR
+        : AI_MODE_EXITED
+
+  await engineSendText({
+    accountId: args.accountId,
+    userId: args.configOwnerUserId,
+    conversationId: args.conversationId,
+    contactId: args.contactId,
+    text,
+  }).catch((err) => console.error('[ai mode] command reply failed:', err))
 }
 
 async function parseMessageContent(

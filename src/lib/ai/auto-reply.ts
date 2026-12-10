@@ -26,6 +26,10 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** True when the customer explicitly typed AI. Explicit sessions do not
+   * require the account-wide auto-reply switch and take priority over
+   * message-level automations. */
+  explicitMode?: boolean
 }
 
 /**
@@ -56,13 +60,14 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    explicitMode = false,
   } = args
 
   try {
     const db = supabaseAdmin()
 
     const config = await loadAiConfig(db, accountId)
-    if (!config || !config.autoReplyEnabled) return
+    if (!config || (!explicitMode && !config.autoReplyEnabled)) return
 
     // Deterministic, user-configured responders win over the LLM — the
     // caller already excludes messages a Flow consumed. Message-level
@@ -72,14 +77,16 @@ export async function dispatchInboundToAiReply(
     // avoid double-texting the customer. (Relationship triggers like
     // `first_inbound_message` don't count — they're not per-message
     // auto-responders.)
-    const { data: autoResponders } = await db
-      .from('automations')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('is_active', true)
-      .in('trigger_type', ['new_message_received', 'keyword_match'])
-      .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+    if (!explicitMode) {
+      const { data: autoResponders } = await db
+        .from('automations')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('is_active', true)
+        .in('trigger_type', ['new_message_received', 'keyword_match'])
+        .limit(1)
+      if (autoResponders && autoResponders.length > 0) return
+    }
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
@@ -91,7 +98,10 @@ export async function dispatchInboundToAiReply(
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
+    const replyLimit = explicitMode
+      ? Math.max(config.autoReplyMaxPerConversation, 50)
+      : config.autoReplyMaxPerConversation
+    if (conv.ai_reply_count >= replyLimit) return
 
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
@@ -170,6 +180,7 @@ export async function dispatchInboundToAiReply(
       })
       const update: Record<string, unknown> = {
         ai_autoreply_disabled: true,
+        ai_mode_enabled: false,
         ai_handoff_summary: summary,
       }
       // Only set the assignee when a target is configured AND the thread
@@ -190,7 +201,7 @@ export async function dispatchInboundToAiReply(
       'claim_ai_reply_slot',
       {
         conversation_id: conversationId,
-        max_replies: config.autoReplyMaxPerConversation,
+        max_replies: replyLimit,
       },
     )
     if (claimErr) {
