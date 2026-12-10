@@ -281,6 +281,28 @@ describe('dispatchInboundToAiReply — typing indicator (#527)', () => {
 })
 
 describe('dispatchInboundToAiReply — handoff', () => {
+  it('keeps an explicit AI session open when the model emits handoff', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+
+    await dispatchInboundToAiReply({ ...ARGS, explicitMode: true })
+
+    expect(h.state.updatePayload).toBeNull()
+    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conv-1',
+        text: expect.stringContaining('Please share your course'),
+      }),
+    )
+    expect(h.generateReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        systemPrompt: expect.not.stringContaining(
+          'Prefer handing off over guessing',
+        ),
+      }),
+    )
+  })
+
   it('disables auto-reply, writes a summary, and does not send on handoff', async () => {
     h.generateReply.mockResolvedValue({ text: '', handoff: true })
     await dispatchInboundToAiReply(ARGS)

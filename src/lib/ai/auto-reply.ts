@@ -142,7 +142,11 @@ export async function dispatchInboundToAiReply(
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
-      mode: 'auto_reply',
+      // An explicit AI session stays open until the customer types EXIT AI
+      // or COUNSELLOR. Do not teach the model the unattended auto-reply
+      // handoff sentinel here; uncertainty should produce a clarifying
+      // question instead of silently ending the session and losing context.
+      mode: explicitMode ? 'draft' : 'auto_reply',
       knowledge,
     })
 
@@ -167,6 +171,19 @@ export async function dispatchInboundToAiReply(
     })
 
     if (handoff || !text) {
+      if (explicitMode) {
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+          text:
+            'I need a little more information to answer correctly. Please share your course, domicile state, NEET score/rank, or the specific admission question you want help with. You can type COUNSELLOR anytime for our team.',
+          aiGenerated: true,
+        })
+        return
+      }
+
       // The model can't (or shouldn't) answer — stop auto-replying on
       // this thread and hand it to a human. We (a) pause the bot here
       // (sticky until re-enabled), (b) route the conversation to the
