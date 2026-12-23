@@ -153,6 +153,30 @@ curl -X POST https://your-crm.example.com/api/v1/messages \
 }
 ```
 
+For an approved **Authentication** template with a **Copy code** OTP
+button, pass the same short-lived code in both the body variable and
+button parameter. The button index is zero-based. Meta requires this
+code in both places for authentication templates.
+
+```json
+{
+  "to": "+919876543210",
+  "type": "template",
+  "template": {
+    "name": "website_login_otp",
+    "language": "en_US",
+    "params": {
+      "body": ["482913"],
+      "buttonParams": { "0": "482913" }
+    }
+  }
+}
+```
+
+Create and approve Authentication templates in Meta WhatsApp Manager,
+then use **Sync from Meta** in wacrm before sending. Generate and verify
+the OTP in the website's own backend; keep the CRM API key server-side.
+
 Response (201):
 
 ```json

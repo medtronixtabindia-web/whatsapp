@@ -27,10 +27,11 @@ const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
 
 interface MetaButton {
   type: string
-  text: string
+  text?: string
   url?: string
   phone_number?: string
   example?: string[] | string
+  otp_type?: string
 }
 
 interface MetaTemplateComponent {
@@ -82,12 +83,12 @@ function parseButtons(metaButtons: MetaButton[] | undefined): TemplateButton[] {
   for (const b of metaButtons) {
     switch (b.type?.toUpperCase()) {
       case 'QUICK_REPLY':
-        out.push({ type: 'QUICK_REPLY', text: b.text })
+        out.push({ type: 'QUICK_REPLY', text: b.text ?? 'Reply' })
         break
       case 'URL':
         out.push({
           type: 'URL',
-          text: b.text,
+          text: b.text ?? 'Open link',
           url: b.url ?? '',
           example: Array.isArray(b.example) ? b.example[0] : b.example,
         })
@@ -95,18 +96,33 @@ function parseButtons(metaButtons: MetaButton[] | undefined): TemplateButton[] {
       case 'PHONE_NUMBER':
         out.push({
           type: 'PHONE_NUMBER',
-          text: b.text,
+          text: b.text ?? 'Call',
           phone_number: b.phone_number ?? '',
         })
         break
       case 'COPY_CODE':
         out.push({
           type: 'COPY_CODE',
-          text: b.text,
+          text: b.text ?? 'Copy code',
           example: Array.isArray(b.example) ? b.example[0] ?? '' : b.example ?? '',
         })
         break
-      // OTP, FLOW, etc — out of scope for v1; drop silently.
+      case 'OTP':
+        // Meta represents authentication OTP buttons as OTP when reading
+        // templates, but its send API requires the same special button to
+        // be supplied as a URL component. The code goes in the body and in
+        // this button's text parameter. Store it as a variable URL button
+        // so the shared send builder emits that exact wire shape.
+        if (b.otp_type?.toUpperCase() === 'COPY_CODE') {
+          out.push({
+            type: 'URL',
+            text: b.text ?? 'Copy code',
+            url: '{{1}}',
+          })
+        }
+        break
+      // FLOW and other interactive button types are not message-template
+      // buttons supported by this CRM yet.
     }
   }
   return out
